@@ -1,0 +1,123 @@
+@{
+    ViewData["Title"] = "Staff Authentication Portal";
+}
+
+<div class="row justify-content-center align-items-center min-vh-75 animate-fade-in">
+    <div class="col-md-6 col-lg-5 col-xl-4">
+        
+        <div class="glass-panel p-5 animate-slide-up" style="position: relative;">
+            
+            <!-- Logo Header -->
+            <div class="text-center mb-4">
+                <div class="d-inline-flex align-items-center justify-content-center bg-primary bg-opacity-10 text-primary rounded-circle mb-3" style="width: 70px; height: 70px; font-size: 2rem;">
+                    <i class="fa-solid fa-user-shield"></i>
+                </div>
+                <h3 class="fw-bold text-white mb-1">Staff Login</h3>
+                <p class="text-secondary small">Access FlavorNest Restaurant Management System</p>
+            </div>
+
+            <!-- Error Alerts Box -->
+            <div id="loginErrorAlert" class="alert alert-danger border-0 bg-danger bg-opacity-10 text-danger small py-3 mb-4 rounded-3 d-none animate-fade-in">
+                <i class="fa-solid fa-circle-exclamation me-2"></i>
+                <span id="errorMessageText">Invalid credentials</span>
+            </div>
+
+            <!-- Login Form -->
+            <form id="staffLoginForm" onsubmit="handleStaffLogin(event)">
+                <div class="mb-3">
+                    <label for="emailInput" class="form-label text-secondary small fw-semibold">Email Address</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-transparent border-end-0 text-muted" style="border-color: var(--border-glass);"><i class="fa-solid fa-envelope"></i></span>
+                        <input type="email" id="emailInput" class="form-control form-input-premium border-start-0 ps-0" placeholder="e.g. admin@restaurant.com" required autocomplete="email" />
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <div class="d-flex justify-content-between mb-1">
+                        <label for="passwordInput" class="form-label text-secondary small fw-semibold mb-0">Password</label>
+                    </div>
+                    <div class="input-group">
+                        <span class="input-group-text bg-transparent border-end-0 text-muted" style="border-color: var(--border-glass);"><i class="fa-solid fa-lock"></i></span>
+                        <input type="password" id="passwordInput" class="form-control form-input-premium border-start-0 ps-0" placeholder="••••••••••••" required autocomplete="current-password" />
+                    </div>
+                </div>
+
+                <button type="submit" id="submitBtn" class="btn-premium w-100 py-3 mt-2">
+                    <span id="btnText"><i class="fa-solid fa-right-to-bracket me-2"></i>Sign In</span>
+                    <span id="btnSpinner" class="spinner-border spinner-border-sm d-none" role="status" aria-hidden="true"></span>
+                </button>
+            </form>
+
+
+
+            <!-- Back to terminal link -->
+            <div class="text-center mt-3">
+                <a href="/" class="text-secondary small text-decoration-none hover-white">
+                    <i class="fa-solid fa-arrow-left me-2"></i>Return to Terminal Simulator
+                </a>
+            </div>
+
+        </div>
+
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        async function handleStaffLogin(e) {
+            e.preventDefault();
+            
+            const email = document.getElementById('emailInput').value;
+            const password = document.getElementById('passwordInput').value;
+            const submitBtn = document.getElementById('submitBtn');
+            const btnText = document.getElementById('btnText');
+            const btnSpinner = document.getElementById('btnSpinner');
+            const errorAlert = document.getElementById('loginErrorAlert');
+            const errorMessageText = document.getElementById('errorMessageText');
+
+            // Set loading state
+            submitBtn.disabled = true;
+            btnText.classList.add('d-none');
+            btnSpinner.classList.remove('d-none');
+            errorAlert.classList.add('d-none');
+
+            try {
+                const response = await fetch('/api/account/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    // Success! Redirect to the root route `/` which automatically 
+                    // guides the user to the proper role dashboard
+                    window.location.href = '/';
+                } else {
+                    // Show error message
+                    errorMessageText.textContent = data.message || 'Login failed. Please check your credentials.';
+                    errorAlert.classList.remove('d-none');
+                    
+                    submitBtn.disabled = false;
+                    btnText.classList.remove('d-none');
+                    btnSpinner.classList.add('d-none');
+                }
+            } catch (err) {
+                console.error(err);
+                errorMessageText.textContent = 'An unexpected network error occurred.';
+                errorAlert.classList.remove('d-none');
+                
+                submitBtn.disabled = false;
+                btnText.classList.remove('d-none');
+                btnSpinner.classList.add('d-none');
+            }
+        }
+    </script>
+    <style>
+        .hover-white:hover {
+            color: white !important;
+            text-shadow: 0 0 8px rgba(255,255,255,0.2);
+        }
+    </style>
+}

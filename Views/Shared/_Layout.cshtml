@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - RestaurantOrderingApp</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/ResturantApp.styles.css" asp-append-version="true" />
+</head>
+<body>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <div class="simulation-bar">
+            <span>
+                <i class="fa-solid fa-circle-info me-2 text-warning"></i>
+                <strong>Role Context:</strong> @(User.IsInRole("Admin") ? "Administrator" : User.IsInRole("Manager") ? "Manager" : User.IsInRole("Kitchen") ? "Kitchen Staff" : User.IsInRole("Waiter") ? "Waiter" : "Customer Guest") 
+                | <strong>User:</strong> @User.Identity.Name
+            </span>
+            <span>
+                <a href="/" class="text-secondary text-decoration-none me-3"><i class="fa-solid fa-laptop-code me-1"></i>Terminal Index</a>
+                @if (!User.IsInRole("Customer"))
+                {
+                    <a href="javascript:void(0)" onclick="logoutStaff()" class="text-danger text-decoration-none"><i class="fa-solid fa-sign-out-alt me-1"></i>Logout</a>
+                }
+            </span>
+        </div>
+    }
+
+    <header>
+        <nav class="navbar navbar-expand-lg navbar-dark bg-transparent border-bottom border-secondary border-opacity-10 py-3">
+            <div class="container">
+                <a class="navbar-brand d-flex align-items-center gap-2 fw-bold text-white fs-3" href="/">
+                    <span style="color: var(--primary);"><i class="fa-solid fa-utensils"></i></span>
+                    <span>FLAVOR<span style="color: var(--primary);">NEST</span></span>
+                </a>
+                
+                <div class="ms-auto d-flex align-items-center gap-3">
+                    @if (User.Identity?.IsAuthenticated == true && User.IsInRole("Customer"))
+                    {
+                        <!-- Session Time Widget for Customer -->
+                        <div class="session-timer-widget" id="sessionTimerContainer">
+                            <div class="timer-dot" id="timerDot"></div>
+                            <span id="sessionTimerText">00:00:00</span>
+                        </div>
+                    }
+                    else if (User.Identity?.IsAuthenticated != true)
+                    {
+                        <!-- Show Staff Login ONLY if not on customer path (or hide it for customers scan-simulation) -->
+                        <div id="staffLoginNavBtn">
+                            <a class="btn-premium-secondary py-2 px-3 fs-6" asp-controller="Web" asp-action="Login">
+                                <i class="fa-solid fa-lock me-1"></i> Staff Portal
+                            </a>
+                        </div>
+                    }
+                    else
+                    {
+                        <!-- Staff Dashboards -->
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <a class="btn-premium py-2 px-3" asp-controller="Web" asp-action="AdminDashboard">
+                                <i class="fa-solid fa-chart-line me-1"></i> Admin Panel
+                            </a>
+                        }
+                        else
+                        {
+                            <a class="btn-premium py-2 px-3" asp-controller="Web" asp-action="StaffDashboard">
+                                <i class="fa-solid fa-briefcase me-1"></i> Staff Panel
+                            </a>
+                        }
+                    }
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <div class="container mt-4">
+        <main role="main" class="pb-5">
+            @RenderBody()
+        </main>
+    </div>
+
+    <!-- Toast Container for Real-time Notifications -->
+    <div id="toastNotification" class="premium-toast" role="alert">
+        <div id="toastIconContainer" style="font-size: 1.5rem;"></div>
+        <div>
+            <h5 class="fw-bold mb-1" id="toastTitle">Notification</h5>
+            <p class="mb-0 text-secondary" id="toastMessage">Something happened.</p>
+        </div>
+    </div>
+
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    
+    <script>
+        // Global Helper for Staff Logout
+        async function logoutStaff() {
+            try {
+                const response = await fetch('/api/account/logout', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                if (response.ok) {
+                    window.location.href = '/';
+                } else {
+                    alert('Logout failed');
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // Global Toast Notification Helper
+        function showToastNotification(title, message, type = 'info') {
+            const toast = document.getElementById('toastNotification');
+            const iconContainer = document.getElementById('toastIconContainer');
+            const titleEl = document.getElementById('toastTitle');
+            const messageEl = document.getElementById('toastMessage');
+
+            toast.className = 'premium-toast'; // Reset
+            if (type === 'danger' || type === 'error') {
+                toast.classList.add('danger');
+                iconContainer.innerHTML = '<i class="fa-solid fa-circle-exclamation text-danger"></i>';
+            } else if (type === 'success') {
+                toast.classList.add('success');
+                iconContainer.innerHTML = '<i class="fa-solid fa-circle-check text-success"></i>';
+            } else {
+                iconContainer.innerHTML = '<i class="fa-solid fa-bell text-warning"></i>';
+            }
+
+            titleEl.textContent = title;
+            messageEl.textContent = message;
+
+            toast.classList.add('show');
+            
+            setTimeout(() => {
+                toast.classList.remove('show');
+            }, 6000);
+        }
+    </script>
+
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

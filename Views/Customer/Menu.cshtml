@@ -1,0 +1,706 @@
+@{
+    ViewData["Title"] = "Menu & Ordering";
+}
+
+<div class="row g-4 animate-fade-in">
+    <!-- Left Column: Menu Items -->
+    <div class="col-lg-8">
+        
+        <!-- Welcome banner with Table Context -->
+        <div class="glass-panel p-4 mb-4 d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-2">
+                    <span class="badge bg-primary bg-opacity-10 text-white py-2 px-3 border border-primary border-opacity-30 fs-6">
+                        <i class="fa-solid fa-chair me-1 text-primary"></i> @ViewBag.TableNumber
+                    </span>
+                    <button id="btnCancelSession" class="btn btn-sm btn-premium-danger py-1 px-3 small d-none" onclick="cancelCustomerSession()" style="font-size: 0.75rem; border-radius: 50px;">
+                        <i class="fa-solid fa-ban me-1"></i>Cancel Session
+                    </button>
+                </div>
+                <h2 class="text-white fw-bold mb-0">Our Exquisite Menu</h2>
+                <p class="text-secondary small mb-0">Select from our hand-picked dishes and order instantly.</p>
+            </div>
+            
+            <!-- Search field -->
+            <div class="position-relative" style="width: 250px;">
+                <input type="text" id="menuSearch" class="form-input-premium ps-4" placeholder="Search dishes..." oninput="filterMenuItems()" />
+                <i class="fa-solid fa-search position-absolute text-muted" style="left: 12px; top: 50%; transform: translateY(-50%);"></i>
+            </div>
+        </div>
+
+        <!-- Categories Slider -->
+        <div class="d-flex align-items-center gap-2 overflow-x-auto pb-3 mb-4" id="categoriesContainer" style="scrollbar-width: none;">
+            <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+        </div>
+
+        <!-- Menu Grid -->
+        <div class="menu-grid" id="menuItemsGrid">
+            <!-- Loading indicator -->
+            <div class="text-center w-100 py-5">
+                <div class="spinner-border text-primary" role="status"></div>
+                <p class="text-secondary mt-2">Loading gourmet selections...</p>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Right Column: Cart & Receipt Payment Slip -->
+    <div class="col-lg-4">
+        
+        <!-- Section 1: Interactive Cart -->
+        <div class="glass-panel p-4 mb-4">
+            <h4 class="text-white fw-bold mb-3 d-flex justify-content-between align-items-center">
+                <span><i class="fa-solid fa-shopping-basket me-2 text-primary"></i>Your Basket</span>
+                <span class="badge bg-primary rounded-circle" id="cartCountBadge" style="font-size: 0.8rem; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;">0</span>
+            </h4>
+            
+            <div id="cartItemsList" class="mb-3" style="max-height: 200px; overflow-y: auto;">
+                <!-- Cart items load here -->
+                <p class="text-muted small text-center my-3">Your basket is empty. Tap dishes to add.</p>
+            </div>
+
+            <div class="border-top border-secondary border-opacity-10 pt-3">
+                <button id="checkoutBtn" class="btn-premium w-100 py-3 disabled" onclick="placeOrder()">
+                    <i class="fa-solid fa-paper-plane me-2"></i>Send Order to Kitchen
+                </button>
+            </div>
+        </div>
+
+        <!-- Section 2: Payment Receipt Slip (Session calculation) -->
+        <div class="payment-slip mb-4 animate-slide-up">
+            <div class="title">FLAVORNEST</div>
+            <div class="text-center small text-muted" style="font-size: 0.75rem;">SESSION BILL CALCULATION</div>
+            <div class="text-center small text-muted" id="slipTableNumber">@ViewBag.TableNumber</div>
+            <div class="text-center small text-muted" id="slipTime">@DateTime.Now.ToString("yyyy-MM-dd HH:mm")</div>
+            
+            <div class="divider"></div>
+            
+            <div class="fw-bold mb-2 text-uppercase" style="font-size: 0.75rem; color: #555;">Ordered Items</div>
+            <div id="slipOrderedItemsContainer">
+                <div class="text-center text-muted small my-2">No orders placed yet.</div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div id="slipCartItemsHeader" class="fw-bold mb-2 text-uppercase d-none" style="font-size: 0.75rem; color: var(--primary);">Draft Items (In Basket)</div>
+            <div id="slipCartItemsContainer"></div>
+
+            <div class="divider"></div>
+            
+            <div class="item-row fs-5 fw-bold">
+                <span>TOTAL:</span>
+                <span id="slipGrandTotal">0.00</span>
+            </div>
+            <span id="slipSubtotal" class="d-none">0.00</span>
+            <span id="slipTax" class="d-none">0.00</span>
+            
+            <div class="text-center mt-3 text-muted" style="font-size: 0.65rem; letter-spacing: 1px;">
+                THANK YOU FOR DINING WITH US!
+            </div>
+        </div>
+
+        <!-- Section 3: Live Active Orders Tracker -->
+        <div class="glass-panel p-4">
+            <h4 class="text-white fw-bold mb-3"><i class="fa-solid fa-clock-rotate-left me-2 text-warning"></i>Active Orders</h4>
+            <div id="activeOrdersTracker" style="max-height: 250px; overflow-y: auto;">
+                <p class="text-muted small text-center my-3">No orders placed in this session yet.</p>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        const tableId = parseInt('@ViewBag.TableId');
+        const sessionId = '@ViewBag.SessionId';
+        const expiryTimeStr = '@ViewBag.ExpiryTime';
+        
+        let categories = [];
+        let menuItems = [];
+        let cart = { items: [], totalAmount: 0 };
+        let activeOrders = [];
+        let selectedCategoryId = null;
+
+        // Sound Generator (Web Audio API)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playChime(type) {
+            try {
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                const now = audioCtx.currentTime;
+
+                if (type === 'cancel') {
+                    // Alert triple low chime for order cancellation
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(220, now); // A3
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+
+                    setTimeout(() => {
+                        const osc2 = audioCtx.createOscillator();
+                        const gain2 = audioCtx.createGain();
+                        osc2.connect(gain2); gain2.connect(audioCtx.destination);
+                        osc2.frequency.setValueAtTime(180, audioCtx.currentTime);
+                        gain2.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                        gain2.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+                        osc2.start(); osc2.stop(audioCtx.currentTime + 0.5);
+                    }, 150);
+
+                    setTimeout(() => {
+                        const osc3 = audioCtx.createOscillator();
+                        const gain3 = audioCtx.createGain();
+                        osc3.connect(gain3); gain3.connect(audioCtx.destination);
+                        osc3.frequency.setValueAtTime(150, audioCtx.currentTime);
+                        gain3.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                        gain3.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.6);
+                        osc3.start(); osc3.stop(audioCtx.currentTime + 0.6);
+                    }, 300);
+                } else if (type === 'success') {
+                    // Dual high beep for success
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(880, now); // A5
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                    osc.start(now);
+                    osc.stop(now + 0.25);
+
+                    setTimeout(() => {
+                        const osc2 = audioCtx.createOscillator();
+                        const gain2 = audioCtx.createGain();
+                        osc2.connect(gain2); gain2.connect(audioCtx.destination);
+                        osc2.frequency.setValueAtTime(1046.5, audioCtx.currentTime); // C6
+                        gain2.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                        gain2.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.35);
+                        osc2.start(); osc2.stop(audioCtx.currentTime + 0.35);
+                    }, 120);
+                }
+            } catch (err) {
+                console.warn('Audio feedback failed to play', err);
+            }
+        }
+
+        // Initialize Countdown Timer
+        function initSessionCountdown() {
+            const expiryTime = new Date(expiryTimeStr).getTime();
+            const timerContainer = document.getElementById('sessionTimerContainer');
+            const timerDot = document.getElementById('timerDot');
+            const timerText = document.getElementById('sessionTimerText');
+
+            const countdownInterval = setInterval(() => {
+                const now = new Date().getTime();
+                const distance = expiryTime - now;
+
+                if (distance <= 0) {
+                    clearInterval(countdownInterval);
+                    timerText.innerHTML = "EXPIRED";
+                    playChime('cancel');
+                    alert("Your 1-hour dining session has expired! You will be redirected to the table scanner.");
+                    window.location.href = '/';
+                    return;
+                }
+
+                const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
+                const seconds = Math.floor((distance % (1000 * 60)) / 1000);
+
+                // Format: HH:MM:SS
+                const hDisplay = hours.toString().padStart(2, '0');
+                const mDisplay = minutes.toString().padStart(2, '0');
+                const sDisplay = seconds.toString().padStart(2, '0');
+
+                timerText.textContent = `${hDisplay}:${mDisplay}:${sDisplay}`;
+
+                // Pulse indicators
+                const totalMinutesLeft = (distance / 1000) / 60;
+                if (totalMinutesLeft <= 2) {
+                    timerDot.className = "timer-dot danger";
+                } else if (totalMinutesLeft <= 10) {
+                    timerDot.className = "timer-dot warning";
+                } else {
+                    timerDot.className = "timer-dot";
+                }
+
+                // Session cancellation visibility check (20-minute limit)
+                const elapsedMinutes = (60 * 60 * 1000 - distance) / (1000 * 60);
+                const cancelSessionBtn = document.getElementById('btnCancelSession');
+                if (cancelSessionBtn) {
+                    if (elapsedMinutes <= 20) {
+                        cancelSessionBtn.classList.remove('d-none');
+                    } else {
+                        cancelSessionBtn.classList.add('d-none');
+                    }
+                }
+            }, 1000);
+        }
+
+        async function cancelCustomerSession() {
+            if (!confirm("Are you sure you want to cancel your dining session? This will cancel all pending orders and sign you out. (Only available in the first 20 minutes)")) return;
+            try {
+                const response = await fetch('/api/session/cancel', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(sessionId)
+                });
+                
+                if (response.ok) {
+                    alert("Your dining session was successfully cancelled.");
+                    window.location.href = '/';
+                } else {
+                    const data = await response.json();
+                    alert(data.message || "Failed to cancel session.");
+                }
+            } catch (err) {
+                console.error(err);
+                alert("A network error occurred while cancelling your session.");
+            }
+        }
+
+        // Fetch Categories
+        async function loadCategories() {
+            try {
+                const res = await fetch('/api/menu/categories');
+                categories = await res.json();
+                renderCategoryPills();
+            } catch (err) {
+                console.error("Error loading categories", err);
+            }
+        }
+
+        function renderCategoryPills() {
+            const container = document.getElementById('categoriesContainer');
+            let html = `<div class="category-pill ${selectedCategoryId === null ? 'active' : ''}" onclick="selectCategory(null)">All Categories</div>`;
+            
+            categories.forEach(c => {
+                html += `<div class="category-pill ${selectedCategoryId === c.id ? 'active' : ''}" onclick="selectCategory(${c.id})">${c.name}</div>`;
+            });
+            
+            container.innerHTML = html;
+        }
+
+        function selectCategory(id) {
+            selectedCategoryId = id;
+            renderCategoryPills();
+            loadMenuItems();
+        }
+
+        // Fetch Menu Items
+        async function loadMenuItems() {
+            try {
+                const url = selectedCategoryId ? `/api/menu/items?categoryId=${selectedCategoryId}` : '/api/menu/items';
+                const res = await fetch(url);
+                menuItems = await res.json();
+                renderMenuItems();
+            } catch (err) {
+                console.error("Error loading menu items", err);
+            }
+        }
+
+        function renderMenuItems() {
+            const grid = document.getElementById('menuItemsGrid');
+            if (menuItems.length === 0) {
+                grid.innerHTML = '<div class="text-center py-5 w-100"><p class="text-muted">No items available in this category.</p></div>';
+                return;
+            }
+
+            let html = '';
+            menuItems.forEach(item => {
+                const img = item.imageUrl || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=350';
+                html += `
+                    <div class="glass-panel food-card animate-slide-up">
+                        <div class="food-card-img" style="background-image: url('${img}');">
+                            <div class="food-card-overlay">$${item.price.toFixed(2)}</div>
+                        </div>
+                        <div class="p-3">
+                            <h5 class="text-white fw-bold mb-1">${item.name}</h5>
+                            <span class="badge bg-secondary bg-opacity-10 text-secondary small mb-2" style="font-size: 0.7rem;">${item.categoryName}</span>
+                            <p class="text-secondary small mb-3 text-truncate-2" style="height: 38px;">${item.description || 'Delicately prepared with handpicked ingredients.'}</p>
+                            <button class="btn-premium w-100 py-2" onclick="addToCart(${item.id})">
+                                <i class="fa-solid fa-plus me-1"></i>Add to Order
+                            </button>
+                        </div>
+                    </div>
+                `;
+            });
+            grid.innerHTML = html;
+        }
+
+        function filterMenuItems() {
+            const q = document.getElementById('menuSearch').value.toLowerCase();
+            const cards = document.querySelectorAll('#menuItemsGrid .food-card');
+            
+            cards.forEach((card, idx) => {
+                const item = menuItems[idx];
+                if (!item) return;
+                const match = item.name.toLowerCase().includes(q) || (item.description && item.description.toLowerCase().includes(q));
+                if (match) {
+                    card.style.display = 'block';
+                } else {
+                    card.style.display = 'none';
+                }
+            });
+        }
+
+        // Fetch Cart
+        async function loadCart() {
+            try {
+                const res = await fetch('/api/cart');
+                cart = await res.json();
+                renderCart();
+                updatePaymentSlip();
+            } catch (err) {
+                console.error("Error loading cart", err);
+            }
+        }
+
+        async function addToCart(menuItemId) {
+            try {
+                const response = await fetch('/api/cart/add', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ menuItemId, quantity: 1 })
+                });
+                
+                if (response.ok) {
+                    playChime('success');
+                    await loadCart();
+                } else {
+                    const data = await response.json();
+                    showToastNotification("Failed to add", data.message || "Could not add item.", "danger");
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function updateCartQuantity(menuItemId, qty) {
+            try {
+                const response = await fetch('/api/cart/update', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ menuItemId, quantity: qty })
+                });
+                
+                if (response.ok) {
+                    await loadCart();
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function removeCartItem(menuItemId) {
+            try {
+                const response = await fetch(`/api/cart/remove/${menuItemId}`, {
+                    method: 'DELETE'
+                });
+                
+                if (response.ok) {
+                    await loadCart();
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        function renderCart() {
+            const list = document.getElementById('cartItemsList');
+            const countBadge = document.getElementById('cartCountBadge');
+            const checkoutBtn = document.getElementById('checkoutBtn');
+
+            if (!cart.items || cart.items.length === 0) {
+                list.innerHTML = '<p class="text-muted small text-center my-3">Your basket is empty. Tap dishes to add.</p>';
+                countBadge.textContent = '0';
+                checkoutBtn.classList.add('disabled');
+                return;
+            }
+
+            countBadge.textContent = cart.items.reduce((acc, item) => acc + item.quantity, 0);
+            checkoutBtn.classList.remove('disabled');
+
+            let html = '';
+            cart.items.forEach(item => {
+                html += `
+                    <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-secondary border-opacity-10">
+                        <div style="max-width: 60%;">
+                            <h6 class="text-white mb-0 small fw-bold">${item.menuItemName}</h6>
+                            <span class="text-secondary small">$${item.price.toFixed(2)} each</span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <button class="btn btn-sm btn-outline-secondary border-0 p-1 text-white" onclick="updateCartQuantity(${item.menuItemId}, ${item.quantity - 1})">
+                                <i class="fa-solid fa-minus" style="font-size: 0.75rem;"></i>
+                            </button>
+                            <span class="text-white small fw-bold" style="min-width: 15px; text-align: center;">${item.quantity}</span>
+                            <button class="btn btn-sm btn-outline-secondary border-0 p-1 text-white" onclick="updateCartQuantity(${item.menuItemId}, ${item.quantity + 1})">
+                                <i class="fa-solid fa-plus" style="font-size: 0.75rem;"></i>
+                            </button>
+                            <button class="btn btn-sm text-danger border-0 ms-1" onclick="removeCartItem(${item.menuItemId})">
+                                <i class="fa-regular fa-trash-can"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            });
+            list.innerHTML = html;
+        }
+
+        // Place Order
+        async function placeOrder() {
+            if (!cart.items || cart.items.length === 0) return;
+            
+            const checkoutBtn = document.getElementById('checkoutBtn');
+            checkoutBtn.disabled = true;
+            checkoutBtn.textContent = "Sending order...";
+
+            const orderItems = cart.items.map(i => ({
+                menuItemId: i.menuItemId,
+                quantity: i.quantity
+            }));
+
+            try {
+                const response = await fetch('/api/order', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ tableId, items: orderItems })
+                });
+
+                if (response.ok) {
+                    showToastNotification("Order Sent!", "Your order has been sent to the kitchen.", "success");
+                    playChime('success');
+                    await loadCart();
+                    await loadOrders();
+                } else {
+                    const data = await response.json();
+                    showToastNotification("Failed to Order", data.message || "Error submitting order.", "danger");
+                }
+            } catch (err) {
+                console.error(err);
+            } finally {
+                checkoutBtn.disabled = false;
+                checkoutBtn.innerHTML = '<i class="fa-solid fa-paper-plane me-2"></i>Send Order to Kitchen';
+            }
+        }
+
+        // Load & Track Orders
+        let previousOrderStates = {}; // Keep track of past states to show notifications on changes
+
+        async function loadOrders() {
+            try {
+                const res = await fetch('/api/order');
+                activeOrders = await res.json();
+                renderOrders();
+                updatePaymentSlip();
+                checkForNotifications();
+            } catch (err) {
+                console.error("Error loading orders", err);
+            }
+        }
+
+        function renderOrders() {
+            const container = document.getElementById('activeOrdersTracker');
+            if (activeOrders.length === 0) {
+                container.innerHTML = '<p class="text-muted small text-center my-3">No orders placed in this session yet.</p>';
+                return;
+            }
+
+            let html = '';
+            activeOrders.forEach(order => {
+                const timeDiffMinutes = (new Date() - new Date(order.orderDate)) / 60000;
+                const canCancel = timeDiffMinutes <= 20 && (order.status === 'Pending' || order.status === 'Preparing');
+                
+                // Formulate status badge class
+                let badgeClass = 'badge-pending';
+                if (order.status.toLowerCase() === 'preparing' || order.status.toLowerCase() === 'cooking') badgeClass = 'badge-preparing';
+                else if (order.status.toLowerCase() === 'ready') badgeClass = 'badge-ready';
+                else if (order.status.toLowerCase() === 'delivered' || order.status.toLowerCase() === 'served') badgeClass = 'badge-delivered';
+                else if (order.status.toLowerCase() === 'completed') badgeClass = 'badge-completed';
+                else if (order.status.toLowerCase() === 'cancelled') badgeClass = 'badge-cancelled';
+
+                let itemsHtml = order.items.map(i => `${i.menuItemName} (x${i.quantity})`).join(', ');
+                if (itemsHtml.length > 50) itemsHtml = itemsHtml.substring(0, 47) + '...';
+
+                html += `
+                    <div class="glass-panel p-3 mb-2 animate-slide-up" style="border-left: 3px solid var(--border-glass);">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="text-white small fw-bold">Order #${order.orderId}</span>
+                            <span class="badge-premium ${badgeClass}">${order.status}</span>
+                        </div>
+                        <div class="text-secondary small mb-2 text-truncate">${itemsHtml}</div>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-white small fw-bold">$${order.totalAmount.toFixed(2)}</span>
+                            ${canCancel ? `
+                                <button class="btn btn-sm btn-premium-danger py-1 px-2 small" onclick="cancelOrder(${order.orderId})" style="font-size: 0.7rem;">
+                                    <i class="fa-solid fa-ban me-1"></i>Cancel Order
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            });
+            container.innerHTML = html;
+        }
+
+        async function cancelOrder(orderId) {
+            if (!confirm("Are you sure you want to cancel this order? (Only available in first 20 minutes)")) return;
+            try {
+                const response = await fetch(`/api/order/cancel/${orderId}`, {
+                    method: 'POST'
+                });
+                const data = await response.json();
+                if (response.ok) {
+                    showToastNotification("Order Cancelled", "Your order was successfully cancelled.", "success");
+                    await loadOrders();
+                } else {
+                    showToastNotification("Cancellation Failed", data.message || "Failed to cancel order.", "danger");
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // Notification Engine checking for cancellations by staff
+        function checkForNotifications() {
+            activeOrders.forEach(order => {
+                const prevStatus = previousOrderStates[order.orderId];
+                if (prevStatus !== undefined && prevStatus !== order.status) {
+                    // Status changed!
+                    if (order.status === 'Cancelled') {
+                        // Alert customer order was cancelled
+                        playChime('cancel');
+                        showToastNotification(
+                            "Order Cancelled", 
+                            `Order #${order.orderId} was cancelled by the staff as some items are unavailable.`, 
+                            "danger"
+                        );
+                    } else if (order.status === 'Ready') {
+                        playChime('success');
+                        showToastNotification(
+                            "Order Ready!", 
+                            `Order #${order.orderId} is prepared and is ready to serve.`, 
+                            "success"
+                        );
+                    } else if (order.status === 'Preparing') {
+                        showToastNotification(
+                            "Cooking Started", 
+                            `The kitchen is now preparing Order #${order.orderId}.`, 
+                            "info"
+                        );
+                    } else if (order.status === 'Delivered' || order.status === 'Served' || order.status === 'Completed') {
+                        showToastNotification(
+                            "Served", 
+                            `Order #${order.orderId} has been served. Enjoy!`, 
+                            "success"
+                        );
+                    }
+                }
+                // Save current state
+                previousOrderStates[order.orderId] = order.status;
+            });
+        }
+
+        // Update Payment Receipt Slip (Session calculation)
+        function updatePaymentSlip() {
+            const orderedContainer = document.getElementById('slipOrderedItemsContainer');
+            const cartContainer = document.getElementById('slipCartItemsContainer');
+            const cartHeader = document.getElementById('slipCartItemsHeader');
+            const subtotalEl = document.getElementById('slipSubtotal');
+            const taxEl = document.getElementById('slipTax');
+            const grandTotalEl = document.getElementById('slipGrandTotal');
+
+            let subtotal = 0;
+            
+            // 1. Render Confirmed Ordered Items
+            // Filter out cancelled orders from calculation
+            const nonCancelledOrders = activeOrders.filter(o => o.status !== 'Cancelled');
+            
+            if (nonCancelledOrders.length === 0) {
+                orderedContainer.innerHTML = '<div class="text-center text-muted small my-2">No orders placed yet.</div>';
+            } else {
+                // Aggregate identical items across different orders
+                const aggregatedItems = {};
+                nonCancelledOrders.forEach(order => {
+                    order.items.forEach(item => {
+                        if (aggregatedItems[item.menuItemName]) {
+                            aggregatedItems[item.menuItemName].quantity += item.quantity;
+                        } else {
+                            aggregatedItems[item.menuItemName] = {
+                                quantity: item.quantity,
+                                price: item.price
+                            };
+                        }
+                    });
+                });
+
+                let orderedHtml = '';
+                for (const [name, details] of Object.entries(aggregatedItems)) {
+                    const lineTotal = details.quantity * details.price;
+                    subtotal += lineTotal;
+                    orderedHtml += `
+                        <div class="item-row">
+                            <span>${name} x${details.quantity}</span>
+                            <span>${lineTotal.toFixed(2)}</span>
+                        </div>
+                    `;
+                }
+                orderedContainer.innerHTML = orderedHtml;
+            }
+
+            // 2. Render Draft Basket Items (in receipt slip for projection)
+            if (!cart.items || cart.items.length === 0) {
+                cartHeader.classList.add('d-none');
+                cartContainer.innerHTML = '';
+            } else {
+                cartHeader.classList.remove('d-none');
+                let cartHtml = '';
+                cart.items.forEach(item => {
+                    const lineTotal = item.quantity * item.price;
+                    subtotal += lineTotal;
+                    cartHtml += `
+                        <div class="item-row text-primary font-monospace" style="color: var(--primary) !important;">
+                            <span>${item.menuItemName} x${item.quantity} [Draft]</span>
+                            <span>${lineTotal.toFixed(2)}</span>
+                        </div>
+                    `;
+                });
+                cartContainer.innerHTML = cartHtml;
+            }
+
+            // 3. Calculation
+            const grandTotal = subtotal;
+
+            if (subtotalEl) subtotalEl.textContent = subtotal.toFixed(2);
+            if (taxEl) taxEl.textContent = "0.00";
+            if (grandTotalEl) grandTotalEl.textContent = grandTotal.toFixed(2);
+        }
+
+        // On Load Page
+        $(document).ready(() => {
+            initSessionCountdown();
+            loadCategories();
+            loadMenuItems();
+            loadCart();
+            loadOrders();
+
+            // Setup polling for order updates (every 4 seconds)
+            setInterval(loadOrders, 4000);
+        });
+    </script>
+    <style>
+        .text-truncate-2 {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    </style>
+}

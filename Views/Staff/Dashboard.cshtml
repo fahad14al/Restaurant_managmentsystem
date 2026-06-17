@@ -1,0 +1,586 @@
+@{
+    ViewData["Title"] = "Staff Workstation Portal";
+    var isKitchen = User.IsInRole("Kitchen") || User.IsInRole("Admin");
+    var isWaiter = User.IsInRole("Waiter") || User.IsInRole("Admin");
+    var isManager = User.IsInRole("Manager") || User.IsInRole("Admin");
+}
+
+<div class="animate-fade-in">
+    <!-- Header -->
+    <div class="glass-panel p-4 mb-4 d-flex justify-content-between align-items-center flex-wrap gap-3">
+        <div>
+            <h2 class="text-white fw-bold mb-0">Restaurant Workstation</h2>
+            <p class="text-secondary small mb-0">Real-time order orchestration, status updates, and transaction logging.</p>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-20 px-3 py-2">
+                <i class="fa-solid fa-server me-1"></i> Live Connection Active
+            </span>
+        </div>
+    </div>
+
+    <!-- Workstation Tabs -->
+    <div class="dashboard-tabs">
+        @if (isKitchen)
+        {
+            <div class="dashboard-tab active" id="tab-kitchen" onclick="switchWorkstationTab('kitchen')">
+                <i class="fa-solid fa-fire-burner me-2 text-primary"></i>Kitchen Queue
+            </div>
+        }
+        @if (isWaiter)
+        {
+            <div class="dashboard-tab @(!isKitchen ? "active" : "")" id="tab-waiter" onclick="switchWorkstationTab('waiter')">
+                <i class="fa-solid fa-bell me-2 text-info"></i>Waiter Service
+            </div>
+        }
+        @if (isManager)
+        {
+            <div class="dashboard-tab @(!isKitchen && !isWaiter ? "active" : "")" id="tab-manager" onclick="switchWorkstationTab('manager')">
+                <i class="fa-solid fa-cash-register me-2 text-success"></i>Manager Register
+            </div>
+        }
+    </div>
+
+    <!-- TAB: KITCHEN WORKSPACE -->
+    @if (isKitchen)
+    {
+        <div id="content-kitchen" class="tab-content">
+            <div class="glass-panel p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="text-white fw-bold mb-0"><i class="fa-solid fa-kitchen-set me-2 text-primary"></i>Active Cooking Queue</h5>
+                    <span class="badge bg-primary px-3 py-2" id="kitchenQueueSummary">Severity: Low</span>
+                </div>
+                <div class="row g-3" id="kitchenOrdersContainer">
+                    <!-- Kitchen cards load here -->
+                    <div class="text-center py-5 w-100">
+                        <div class="spinner-border text-primary"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- TAB: WAITER WORKSPACE -->
+    @if (isWaiter)
+    {
+        <div id="content-waiter" class="tab-content @(isKitchen ? "d-none" : "")">
+            <div class="glass-panel p-4">
+                <h5 class="text-white fw-bold mb-3"><i class="fa-solid fa-tray me-2 text-info"></i>Ready & Pending Deliveries</h5>
+                <div class="row g-3" id="waiterOrdersContainer">
+                    <!-- Waiter cards load here -->
+                    <div class="text-center py-5 w-100">
+                        <div class="spinner-border text-info"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- TAB: MANAGER WORKSPACE -->
+    @if (isManager)
+    {
+        <div id="content-manager" class="tab-content @(isKitchen || isWaiter ? "d-none" : "")">
+            <div class="glass-panel p-4">
+                <h5 class="text-white fw-bold mb-3"><i class="fa-solid fa-wallet me-2 text-success"></i>Unpaid Orders</h5>
+                <div class="table-responsive">
+                    <table class="table table-dark table-hover align-middle border-secondary border-opacity-10">
+                        <thead>
+                            <tr>
+                                <th>Order ID</th>
+                                <th>Table</th>
+                                <th>Total Bill</th>
+                                <th>Status</th>
+                                <th class="text-end">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="unpaidOrdersTableBody">
+                            <tr>
+                                <td colspan="5" class="text-center py-4"><div class="spinner-border text-success"></div></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<!-- PAYMENT PROCESS MODAL -->
+<div class="modal fade" id="paymentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content glass-panel p-4 border-0 text-white" style="background: rgba(22, 26, 37, 0.95);">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold">Process Payment</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="paymentForm" onsubmit="handleProcessPayment(event)">
+                <input type="hidden" id="paymentOrderId" />
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label text-secondary small">Total Due Amount ($)</label>
+                        <input type="number" id="paymentTotalDue" class="form-input-premium" readonly />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-secondary small">Amount Received ($)</label>
+                        <input type="number" id="paymentAmountReceived" class="form-input-premium" step="0.01" required placeholder="0.00" oninput="calculateChange()" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-secondary small">Change Due ($)</label>
+                        <input type="text" id="paymentChange" class="form-input-premium text-success fw-bold" readonly value="$0.00" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label text-secondary small">Payment Method</label>
+                        <select id="paymentMethod" class="form-input-premium" required>
+                            <option value="Cash">Cash payment</option>
+                            <option value="Credit Card">Credit Card</option>
+                            <option value="Mobile Wallet">Mobile / QR Wallet</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn-premium-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn-premium" id="payModalBtn">Complete Payment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- RECEIPT DISPLAY MODAL -->
+<div class="modal fade" id="receiptModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content glass-panel p-4 border-0" style="background: rgba(22, 26, 37, 0.95);">
+            <div class="modal-header border-0 pb-0">
+                <h5 class="modal-title fw-bold text-white">Processed Receipt</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <pre id="receiptSlipText" class="payment-slip text-dark overflow-auto" style="font-size: 0.85rem; max-height: 400px; white-space: pre-wrap;"></pre>
+            </div>
+            <div class="modal-footer border-0 pt-0">
+                <button type="button" class="btn-premium w-100" data-bs-dismiss="modal">Close & Print Receipt</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        const userRoles = {
+            kitchen: @(isKitchen ? "true" : "false"),
+            waiter: @(isWaiter ? "true" : "false"),
+            manager: @(isManager ? "true" : "false")
+        };
+
+        let activeTab = 'kitchen';
+        if (!userRoles.kitchen) {
+            activeTab = userRoles.waiter ? 'waiter' : 'manager';
+        }
+
+        const paymentModal = new bootstrap.Modal(document.getElementById('paymentModal'));
+        const receiptModal = new bootstrap.Modal(document.getElementById('receiptModal'));
+
+        // Sound Generator (Web Audio API)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playStaffAlert(type) {
+            try {
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
+
+                if (type === 'new-order') {
+                    // Quick high double tone
+                    osc.frequency.setValueAtTime(600, now);
+                    gain.gain.setValueAtTime(0.1, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                    osc.start(now);
+                    osc.stop(now + 0.15);
+
+                    setTimeout(() => {
+                        const osc2 = audioCtx.createOscillator();
+                        const gain2 = audioCtx.createGain();
+                        osc2.connect(gain2); gain2.connect(audioCtx.destination);
+                        osc2.frequency.setValueAtTime(800, audioCtx.currentTime);
+                        gain2.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                        gain2.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.25);
+                        osc2.start(); osc2.stop(audioCtx.currentTime + 0.25);
+                    }, 120);
+                } else if (type === 'cancel') {
+                    // Buzzer warning sound
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(220, now);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                    osc.start(now);
+                    osc.stop(now + 0.4);
+                }
+            } catch (err) {
+                console.warn(err);
+            }
+        }
+
+        function switchWorkstationTab(tabName) {
+            activeTab = tabName;
+            document.querySelectorAll('.dashboard-tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.add('d-none'));
+
+            document.getElementById(`tab-${tabName}`).classList.add('active');
+            document.getElementById(`content-${tabName}`).classList.remove('d-none');
+
+            refreshWorkstationData();
+        }
+
+        // Cache tracking variables for notification alerts
+        let previousPendingOrdersCount = 0;
+        let previousCancelledOrders = {};
+
+        async function refreshWorkstationData() {
+            if (activeTab === 'kitchen' && userRoles.kitchen) {
+                await loadKitchenQueue();
+            } else if (activeTab === 'waiter' && userRoles.waiter) {
+                await loadWaiterDeliveries();
+            } else if (activeTab === 'manager' && userRoles.manager) {
+                await loadManagerPayments();
+            }
+        }
+
+        // 1. KITCHEN QUEUE
+        async function loadKitchenQueue() {
+            try {
+                // Get summary
+                const sumRes = await fetch('/api/kitchen/dashboard/summary');
+                const sumData = await sumRes.json();
+                document.getElementById('kitchenQueueSummary').textContent = `Queue Severity: ${sumData.queueSeverity} (${sumData.pendingOrdersCount} pending, ${sumData.preparingOrdersCount} cooking)`;
+                
+                // Set badge colors
+                const severity = sumData.queueSeverity.toLowerCase();
+                const badge = document.getElementById('kitchenQueueSummary');
+                badge.className = 'badge py-2 px-3';
+                if (severity === 'high') badge.classList.add('bg-danger');
+                else if (severity === 'moderate') badge.classList.add('bg-warning', 'text-dark');
+                else badge.classList.add('bg-success');
+
+                // Get orders
+                const res = await fetch('/api/kitchen/orders/active');
+                const orders = await res.json();
+
+                const container = document.getElementById('kitchenOrdersContainer');
+                if (orders.length === 0) {
+                    container.innerHTML = '<div class="text-center py-5 w-100"><p class="text-secondary">No active cooking orders in queue.</p></div>';
+                    return;
+                }
+
+                let html = '';
+                orders.forEach(order => {
+                    let itemsHtml = order.items.map(i => `
+                        <div class="d-flex justify-content-between text-white border-bottom border-secondary border-opacity-10 py-1 small">
+                            <span>${i.menuItemName}</span>
+                            <span class="badge bg-secondary">x${i.quantity}</span>
+                        </div>
+                    `).join('');
+
+                    html += `
+                        <div class="col-md-6 col-lg-4 animate-slide-up">
+                            <div class="glass-panel p-4" style="border-top: 4px solid ${order.status === 'Preparing' ? 'var(--accent-blue)' : 'var(--accent-yellow)'}">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <h6 class="text-white fw-bold mb-0">Table #${order.tableId} [Order #${order.orderId}]</h6>
+                                    <span class="badge-premium ${order.status === 'Preparing' ? 'badge-preparing' : 'badge-pending'}">${order.status}</span>
+                                </div>
+                                <div class="py-2 mb-3">
+                                    ${itemsHtml}
+                                </div>
+                                <div class="d-flex gap-2">
+                                    ${order.status === 'Pending' ? `
+                                        <button class="btn-premium py-2 px-3 small w-50" onclick="updateKitchenStatus(${order.orderId}, 'Preparing')">
+                                            <i class="fa-solid fa-fire-burner me-1"></i>Cook
+                                        </button>
+                                    ` : `
+                                        <button class="btn-premium py-2 px-3 small w-50" style="background: linear-gradient(135deg, var(--accent-green), #00c853); box-shadow: 0 4px 12px var(--accent-green-glow);" onclick="updateKitchenStatus(${order.orderId}, 'Ready')">
+                                            <i class="fa-solid fa-check me-1"></i>Cooked
+                                        </button>
+                                    `}
+                                    <button class="btn-premium-danger py-2 px-2 small w-50" onclick="updateKitchenStatus(${order.orderId}, 'Cancelled')">
+                                        <i class="fa-solid fa-ban me-1"></i>Cancel (Out)
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+                container.innerHTML = html;
+
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function updateKitchenStatus(orderId, status) {
+            if (status === 'Cancelled' && !confirm("Are you sure you want to cancel this order? This triggers unavailability alerts on client screens!")) return;
+            try {
+                const response = await fetch(`/api/kitchen/orders/${orderId}/status?status=${status}`, {
+                    method: 'POST'
+                });
+                if (response.ok) {
+                    showToastNotification("Queue Updated", `Order #${orderId} set to status ${status}.`, "success");
+                    await refreshWorkstationData();
+                } else {
+                    const data = await response.json();
+                    showToastNotification("Failed to Update", data.message || "Failed status transition.", "danger");
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // 2. WAITER DELIVERIES
+        async function loadWaiterDeliveries() {
+            try {
+                const res = await fetch('/api/waiter/orders/pending-and-ready');
+                const orders = await res.json();
+
+                const container = document.getElementById('waiterOrdersContainer');
+                if (orders.length === 0) {
+                    container.innerHTML = '<div class="text-center py-5 w-100"><p class="text-secondary">No deliveries or pending orders currently.</p></div>';
+                    return;
+                }
+
+                let html = '';
+                orders.forEach(order => {
+                    let itemsHtml = order.items.map(i => `${i.menuItemName} (x${i.quantity})`).join(', ');
+
+                    html += `
+                        <div class="col-md-6 col-lg-4 animate-slide-up">
+                            <div class="glass-panel p-4" style="border-top: 4px solid ${order.status === 'Ready' ? 'var(--accent-green)' : 'var(--border-glass)'}">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <h6 class="text-white fw-bold mb-0">Table #${order.tableId} [Order #${order.orderId}]</h6>
+                                    <span class="badge-premium ${order.status === 'Ready' ? 'badge-ready' : 'badge-pending'}">${order.status}</span>
+                                </div>
+                                <p class="text-secondary small mb-3 text-truncate">${itemsHtml}</p>
+                                
+                                ${order.status === 'Ready' ? `
+                                    <button class="btn-premium w-100 py-2" style="background: linear-gradient(135deg, var(--accent-green), #00c853); box-shadow: 0 4px 12px var(--accent-green-glow);" onclick="deliverOrder(${order.orderId})">
+                                        <i class="fa-solid fa-caravan me-1"></i>Mark Served
+                                    </button>
+                                ` : `
+                                    <button class="btn btn-sm btn-outline-secondary w-100 py-2 disabled text-muted" style="cursor: not-allowed;">
+                                        <i class="fa-solid fa-spinner fa-spin me-1"></i>Cooking in Kitchen...
+                                    </button>
+                                `}
+                            </div>
+                        </div>
+                    `;
+                });
+                container.innerHTML = html;
+
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function deliverOrder(orderId) {
+            try {
+                const response = await fetch(`/api/waiter/orders/${orderId}/deliver`, { method: 'POST' });
+                if (response.ok) {
+                    showToastNotification("Order Served", `Order #${orderId} has been successfully served.`, "success");
+                    await refreshWorkstationData();
+                } else {
+                    const data = await response.json();
+                    showToastNotification("Failed", data.message || "Failed serving state.", "danger");
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // 3. MANAGER PAYMENTS
+        async function loadManagerPayments() {
+            try {
+                const res = await fetch('/api/manager/payments/unpaid');
+                const orders = await res.json();
+
+                const tbody = document.getElementById('unpaidOrdersTableBody');
+                if (orders.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-secondary py-3">No unpaid bills. All clean!</td></tr>';
+                    return;
+                }
+
+                let html = '';
+                orders.forEach(order => {
+                    let statusBadgeColor = 'text-info';
+                    if (order.status === 'Served') statusBadgeColor = 'text-success';
+                    else if (order.status === 'Ready') statusBadgeColor = 'text-primary';
+
+                    html += `
+                        <tr>
+                            <td class="text-white fw-bold">Order #${order.id}</td>
+                            <td>Table #${order.tableId}</td>
+                            <td class="text-success fw-bold">$${order.totalAmount.toFixed(2)}</td>
+                            <td><span class="badge bg-info bg-opacity-10 ${statusBadgeColor}">${order.status} (Unpaid)</span></td>
+                            <td class="text-end">
+                                <button class="btn btn-sm btn-premium py-2 px-3 small" onclick="openPaymentModal(${order.id}, ${order.totalAmount})">
+                                    <i class="fa-solid fa-cash-register me-1"></i>Collect Payment
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                });
+                tbody.innerHTML = html;
+
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        function openPaymentModal(orderId, totalDue) {
+            document.getElementById('paymentOrderId').value = orderId;
+            document.getElementById('paymentTotalDue').value = totalDue.toFixed(2);
+            document.getElementById('paymentAmountReceived').value = totalDue.toFixed(2);
+            
+            calculateChange();
+            paymentModal.show();
+        }
+
+        function calculateChange() {
+            const due = parseFloat(document.getElementById('paymentTotalDue').value);
+            const received = parseFloat(document.getElementById('paymentAmountReceived').value) || 0;
+            const change = received - due;
+
+            const changeEl = document.getElementById('paymentChange');
+            if (change < 0) {
+                changeEl.value = "Short of $" + Math.abs(change).toFixed(2);
+                changeEl.className = "form-input-premium text-danger fw-bold";
+            } else {
+                changeEl.value = "$" + change.toFixed(2);
+                changeEl.className = "form-input-premium text-success fw-bold";
+            }
+        }
+
+        async function handleProcessPayment(e) {
+            e.preventDefault();
+            const orderId = parseInt(document.getElementById('paymentOrderId').value);
+            const due = parseFloat(document.getElementById('paymentTotalDue').value);
+            const amount = parseFloat(document.getElementById('paymentAmountReceived').value);
+            const paymentMethod = document.getElementById('paymentMethod').value;
+
+            if (amount < due) {
+                alert("Received amount cannot be less than due amount!");
+                return;
+            }
+
+            const btn = document.getElementById('payModalBtn');
+            btn.disabled = true;
+
+            try {
+                const response = await fetch('/api/manager/payments/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ orderId, amount, paymentMethod })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    showToastNotification("Payment Success", `Received payment for Order #${orderId}.`, "success");
+                    paymentModal.hide();
+                    
+                    // Show receipt
+                    document.getElementById('receiptSlipText').textContent = data.paymentSlip;
+                    receiptModal.show();
+                    
+                    await refreshWorkstationData();
+                } else {
+                    const data = await response.json();
+                    showToastNotification("Failed", data.message || "Payment processing failed.", "danger");
+                }
+            } catch (err) {
+                console.error(err);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // BACKGROUND POLLING & NOTIFICATIONS SYSTEM FOR STAFF
+        let previousWaiterOrders = {};
+
+        async function runStaffNotificationsPoll() {
+            // Kitchen and manager notifications
+            if (userRoles.kitchen) {
+                try {
+                    const res = await fetch('/api/kitchen/orders/active');
+                    if (res.ok) {
+                        const activeOrdersList = await res.json();
+                        
+                        // 1. Check for newly placed Pending orders
+                        const pendingOrders = activeOrdersList.filter(o => o.status === 'Pending');
+                        if (pendingOrders.length > previousPendingOrdersCount) {
+                            playStaffAlert('new-order');
+                            const newestOrder = pendingOrders[pendingOrders.length - 1];
+                            showToastNotification(
+                                "New Order Placed!", 
+                                `Table #${newestOrder.tableId} has placed Order #${newestOrder.orderId}.`,
+                                "success"
+                            );
+                        }
+                        previousPendingOrdersCount = pendingOrders.length;
+
+                        // 2. Check for order cancellations
+                        activeOrdersList.forEach(order => {
+                            const prevStatus = previousCancelledOrders[order.orderId];
+                            if (prevStatus !== undefined && order.status === 'Cancelled' && prevStatus !== 'Cancelled') {
+                                playStaffAlert('cancel');
+                                showToastNotification(
+                                    "Order Cancelled!", 
+                                    `Order #${order.orderId} for Table #${order.tableId} was cancelled.`,
+                                    "danger"
+                                );
+                            }
+                            previousCancelledOrders[order.orderId] = order.status;
+                        });
+                    }
+                } catch (err) {
+                    console.warn("Kitchen polling alerts failed", err);
+                }
+            }
+
+            // Waiter Ready-to-serve notifications
+            if (userRoles.waiter) {
+                try {
+                    const res = await fetch('/api/waiter/orders/pending-and-ready');
+                    if (res.ok) {
+                        const waiterOrdersList = await res.json();
+                        
+                        waiterOrdersList.forEach(order => {
+                            const prevStatus = previousWaiterOrders[order.orderId];
+                            // If order is Ready, and previously it wasn't Ready
+                            if (order.status === 'Ready' && prevStatus !== 'Ready') {
+                                playStaffAlert('new-order');
+                                showToastNotification(
+                                    "Order Ready to Serve!", 
+                                    `Order #${order.orderId} for Table #${order.tableId} is ready.`,
+                                    "success"
+                                );
+                            }
+                            previousWaiterOrders[order.orderId] = order.status;
+                        });
+                    }
+                } catch (err) {
+                    console.warn("Waiter polling alerts failed", err);
+                }
+            }
+        }
+
+        // On Load Page
+        $(document).ready(() => {
+            refreshWorkstationData();
+
+            // Set background poll for staff notification updates (every 5 seconds)
+            setInterval(refreshWorkstationData, 4500);
+            setInterval(runStaffNotificationsPoll, 5000);
+        });
+    </script>
+}
